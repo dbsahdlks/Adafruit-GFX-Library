@@ -816,6 +816,156 @@ void Adafruit_GFX::fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
   endWrite();
 }
 
+/**************************************************************************/
+/*!
+    @brief  绘制月牙/新月形状（轮廓）
+    @param  x           中心点X坐标
+    @param  y           中心点Y坐标
+    @param  outerRadius 外圆半径
+    @param  innerRadius 内圆半径（控制月牙厚度）
+    @param  color       16位颜色值，默认为1（前景色）
+    @note   innerRadius 应小于 outerRadius，值越小月牙越厚
+*/
+void Adafruit_GFX::drawCrescent(int16_t x, int16_t y,
+                               int16_t outerRadius, int16_t innerRadius,
+                               uint16_t color) {
+    // 参数有效性检查
+    if (outerRadius <= 0 || innerRadius <= 0) return;
+    if (innerRadius >= outerRadius) return;
+    
+    int16_t f = 1 - outerRadius;
+    int16_t ddF_x = 1;
+    int16_t ddF_y = -2 * outerRadius;
+    int16_t xo = 0;
+    int16_t yo = outerRadius;
+    
+    // 计算两个圆心的水平偏移
+    int16_t offset = outerRadius - innerRadius;
+    
+    // 绘制中间的水平线（优化起始点）
+    drawFastHLine(x - outerRadius, y, 2 * outerRadius, color);
+    
+    while (xo < yo) {
+        if (f >= 0) {
+            yo--;
+            ddF_y += 2;
+            f += ddF_y;
+        }
+        xo++;
+        ddF_x += 2;
+        f += ddF_x;
+        
+        // 绘制8个对称点
+        for (int i = 0; i < 2; i++) {
+            int16_t yc = (i == 0) ? yo : xo;
+            int16_t xc = (i == 0) ? xo : yo;
+            
+            // 对于外圆的每个点，检查是否在内圆之外
+            // 绘制右边的点
+            for (int16_t xi = xc; xi >= -xc; xi--) {
+                // 计算外圆上的y坐标
+                int16_t y_outer_sq = outerRadius * outerRadius - xi * xi;
+                if (y_outer_sq < 0) continue;
+                int16_t y_outer = sqrt(y_outer_sq);
+                
+                if (y_outer >= 0) {
+                    // 计算到内圆圆心的距离（考虑偏移）
+                    int16_t xi_inner = xi - offset;
+                    int16_t dist_inner_sq = xi_inner * xi_inner + y_outer * y_outer;
+                    
+                    // 只绘制在内圆之外的区域
+                    if (dist_inner_sq > innerRadius * innerRadius) {
+                        writePixel(x + xi, y + y_outer, color);
+                        if (y_outer != 0) {
+                            writePixel(x + xi, y - y_outer, color);
+                        }
+                    }
+                    
+                    // 处理负y方向
+                    if (y_outer > 0) {
+                        dist_inner_sq = xi_inner * xi_inner + (y_outer - 1) * (y_outer - 1);
+                        if (dist_inner_sq > innerRadius * innerRadius) {
+                            writePixel(x + xi, y + (y_outer - 1), color);
+                            if (y_outer - 1 != 0) {
+                                writePixel(x + xi, y - (y_outer - 1), color);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/*!
+    @brief  填充月牙/新月形状
+    @param  x           中心点X坐标
+    @param  y           中心点Y坐标
+    @param  outerRadius 外圆半径
+    @param  innerRadius 内圆半径
+    @param  color       16位颜色值，默认为1（前景色）
+*/
+void Adafruit_GFX::fillCrescent(int16_t x, int16_t y,
+                               int16_t outerRadius, int16_t innerRadius,
+                               uint16_t color) {
+    // 参数有效性检查
+    if (outerRadius <= 0 || innerRadius <= 0) return;
+    if (innerRadius >= outerRadius) return;
+    
+    int16_t offset = outerRadius - innerRadius;
+    
+    // 使用扫描线算法填充
+    for (int16_t j = -outerRadius; j <= outerRadius; j++) {
+        // 计算外圆在当前y位置的x范围
+        int16_t outerWidth = 0;
+        int16_t outerRadiusSq = outerRadius * outerRadius;
+        int16_t jSq = j * j;
+        
+        if (outerRadiusSq >= jSq) {
+            outerWidth = sqrt(outerRadiusSq - jSq);
+        }
+        
+        if (outerWidth > 0) {
+            // 计算内圆在当前y位置的x范围
+            int16_t innerWidth = 0;
+            int16_t innerRadiusSq = innerRadius * innerRadius;
+            
+            if (innerRadiusSq >= jSq) {
+                innerWidth = sqrt(innerRadiusSq - jSq);
+            }
+            
+            // 月牙的填充区域是从内圆右侧到外圆右侧
+            int16_t startX, endX;
+            
+            if (innerWidth > 0) {
+                // 内圆存在，填充内圆右侧到外圆右侧的区域
+                startX = offset + innerWidth;  // 内圆右侧
+                endX = outerWidth;             // 外圆右侧
+            } else {
+                // 内圆不存在于当前y位置，填充整个外圆宽度
+                startX = -outerWidth;
+                endX = outerWidth;
+            }
+            
+            // 绘制水平线
+            if (startX <= endX) {
+                drawFastHLine(x + startX, y + j, endX - startX + 1, color);
+                
+                // 如果需要对称填充（完整月牙），也绘制左侧
+                // 取消下面注释可以绘制完整月牙，而不是单侧月牙
+                /*
+                int16_t leftStartX = -outerWidth;
+                int16_t leftEndX = offset - innerWidth;
+                if (leftStartX <= leftEndX) {
+                    drawFastHLine(x + leftStartX, y + j, leftEndX - leftStartX + 1, color);
+                }
+                */
+            }
+        }
+    }
+}
+
+
 // BITMAP / XBITMAP / GRAYSCALE / RGB BITMAP FUNCTIONS ---------------------
 
 /**************************************************************************/
